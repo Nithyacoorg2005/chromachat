@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+// Import your new service and interface
+import { fetchAiIntents, AiPhrase } from './services/aiService'; 
 import CameraView from './components/CameraView';
 import IntentButton from './components/IntentButton';
 import HistoryPanel from './components/HistoryPanel';
@@ -14,11 +16,10 @@ interface HistoryItem {
   isFavorite?: boolean;
 }
 
-const intentPhrases = [
-  "I would like some water",
-  "Can you help me?",
-  "I need to use the restroom",
-  "Thank you"
+// This static list is now just a fallback
+const fallbackPhrases = [
+  { phrase: "I need help", emoji: "🙋" },
+  { phrase: "I don't know", emoji: "🤷" }
 ];
 
 function App() {
@@ -26,7 +27,8 @@ function App() {
     return !localStorage.getItem('chromachat_onboarding_completed');
   });
   const [detectedObject, setDetectedObject] = useState<string | null>(null);
-  const [currentIntents, setCurrentIntents] = useState<string[]>([]);
+  const [currentIntents, setCurrentIntents] = useState<AiPhrase[]>([]); // Use new interface
+  const [isAiLoading, setIsAiLoading] = useState(false); // Add loading state
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
@@ -52,11 +54,29 @@ function App() {
     setShowOnboarding(false);
   };
 
-  const handleObjectDetected = (object: string) => {
+  // --- THIS IS THE UPDATED FUNCTION ---
+  const handleObjectDetected = async (object: string) => {
+    // 1. Prevent re-fetching for the same object
+    if (object === detectedObject || isAiLoading) return;
+
+    console.log(`Object detected: ${object}. Fetching intents...`);
+    setIsAiLoading(true);
     setDetectedObject(object);
-    const relevantIntents = intentPhrases.filter((_, index) => index < 2);
-    setCurrentIntents(relevantIntents);
+    setCurrentIntents([]); // Clear old intents
+
+    // 2. Call your new AI service
+    const aiPhrases = await fetchAiIntents(object);
+
+    // 3. Set new intents (or fallback if AI fails)
+    if (aiPhrases && aiPhrases.length > 0) {
+      setCurrentIntents(aiPhrases);
+    } else {
+      setCurrentIntents(fallbackPhrases);
+    }
+    
+    setIsAiLoading(false);
   };
+  // --- END OF UPDATE ---
 
   const speakPhrase = async (phrase: string, isCustom = false) => {
     if ('speechSynthesis' in window) {
@@ -117,6 +137,7 @@ function App() {
 
   const handleSettingsClick = () => {
     setActiveNav('settings');
+    // This is just for visual feedback, fine as-is
     setTimeout(() => setActiveNav(undefined), 300);
   };
 
@@ -131,19 +152,30 @@ function App() {
         isBlurred={isHistoryOpen || isCategoriesOpen}
       />
 
-      {currentIntents.length > 0 && !isHistoryOpen && !isCategoriesOpen && (
+      {/* --- UPDATED RENDERING LOGIC --- */}
+      {(!isHistoryOpen && !isCategoriesOpen) && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col gap-4 z-30 pointer-events-none">
-          {currentIntents.map((intent, index) => (
-            <div key={intent} className="pointer-events-auto">
+          {/* 1. Show Loading Indicator */}
+          {isAiLoading && (
+            <div className="bg-black/50 text-white p-4 rounded-xl text-lg animate-pulse pointer-events-auto">
+              Thinking...
+            </div>
+          )}
+
+          {/* 2. Render AI-generated buttons */}
+          {!isAiLoading && currentIntents.length > 0 && currentIntents.map((intent, index) => (
+            <div key={intent.phrase} className="pointer-events-auto">
               <IntentButton
-                text={intent}
-                onSpeak={() => speakPhrase(intent)}
+                text={`${intent.emoji} ${intent.phrase}`} // Add the emoji!
+                onSpeak={() => speakPhrase(intent.phrase)}
                 index={index}
               />
             </div>
           ))}
         </div>
       )}
+      {/* --- END OF UPDATE --- */}
+
 
       <HistoryPanel
         isOpen={isHistoryOpen}
